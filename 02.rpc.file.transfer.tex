@@ -1,0 +1,136 @@
+% Practical Work 2 report. Compile using XeLaTeX to retain Vietnamese names.
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=21mm,headheight=14pt,footskip=12mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Noto Serif}
+\setsansfont{Noto Sans}
+\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+\usepackage{microtype,booktabs,tabularx,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{xcolor,listings,hyperref,enumitem,fancyhdr,titlesec,caption}
+\definecolor{ink}{HTML}{203749}
+\definecolor{light}{HTML}{F5F7F9}
+\definecolor{graytext}{HTML}{61707C}
+\hypersetup{colorlinks=false,hidelinks,pdftitle={Practical Work 2 - RPC File Transfer},pdfauthor={ICT3012 student group}}
+\lstdefinestyle{cpp}{language=C++,basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,backgroundcolor=\color{light},frame=single,framerule=0.2pt,rulecolor=\color{graytext!40},xleftmargin=2.5mm,xrightmargin=2.5mm,framexleftmargin=2mm,aboveskip=5pt,belowskip=5pt,showstringspaces=false}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\sffamily\footnotesize Distributed Systems -- ICT3012}\fancyhead[R]{\sffamily\footnotesize Practical Work 2}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0.3pt}
+\titleformat{\section}{\sffamily\bfseries\large\color{ink}}{\thesection.}{7pt}{}
+\titlespacing*{\section}{0pt}{13pt}{5pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.16}
+\begin{document}
+{\sffamily\LARGE\bfseries\color{ink} RPC File Transfer}\par
+\vspace{1.5mm}{\sffamily Practical Work 2 \hfill 30 November 2026}\par
+\vspace{3mm}\hrule\vspace{3mm}
+
+{\sffamily\bfseries Group members}\par
+\vspace{1mm}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X l l@{}}
+\toprule
+\textbf{Name} & \textbf{Student ID} & \textbf{Role}\\\midrule
+Nguyễn Mai Hùng & 23BI14180 & Leader\\
+Vũ Thành An & 2410014 & Member\\
+Nguyễn Đăng Hoàng & 23BA14121 & Member\\
+Đỗ Gia Khang & 2410436 & Member\\
+Đào Minh Nguyệt & 22BA13240 & Member\\
+Đào Trung Hiếu & 23BA14107 & Member\\
+\bottomrule
+\end{tabularx}
+
+\section{Aim}
+Practical Work 1 transferred files directly over a TCP socket. In this exercise, the client and server still exchange file data, but the transfer is divided into three remote calls: \texttt{BeginUpload}, \texttt{WriteChunk}, and \texttt{FinishUpload}. The client sends one request at a time and waits for the server's reply before continuing.
+
+The program is written in C++17 and uses Winsock2 on Windows. We wrote a small RPC layer with a client stub and a server dispatcher rather than using gRPC or generated IDL code. It is a custom RPC service over TCP, not an implementation of a standard RPC framework.
+
+\section{RPC interface}
+The client keeps one TCP connection open for the upload. Every request begins with a 20-byte header containing five 32-bit fields: the \texttt{RPC2} marker, request ID, method ID, status, and payload length. Integers are written in network byte order. The server uses the request ID and method ID in its reply, so the client can match the response to the call it made.
+
+\begin{table}[h!]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X X@{}}\toprule
+\textbf{Method} & \textbf{Input} & \textbf{Result}\\\midrule
+\texttt{BeginUpload} & File name and size & Creates a temporary \texttt{.part} file\\
+\texttt{WriteChunk} & Length and binary data & Appends a block (up to 64 KiB)\\
+\texttt{FinishUpload} & FNV-1a checksum & Verifies the upload and saves the file\\\bottomrule
+\end{tabularx}
+\caption{The three remote procedures used during an upload.}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[>=Latex,every node/.style={font=\footnotesize},node distance=9mm and 12mm,opbox/.style={draw=ink,rounded corners,fill=light,minimum height=12mm,minimum width=36mm,align=center}]
+\node[opbox] (begin) {\texttt{BeginUpload}\\Name and file size};
+\node[opbox,right=of begin] (chunk) {\texttt{WriteChunk}\\File data (64 KiB max)};
+\node[opbox,right=of chunk] (finish) {\texttt{FinishUpload}\\Checksum};
+\draw[->,thick] (begin)--(chunk);
+\draw[->,thick] (chunk)--(finish);
+\node[below=2mm of chunk,font=\scriptsize\itshape] {Repeated until the file is sent};
+\end{tikzpicture}
+\caption{The client makes these RPC calls in order, checking the reply after each call.}
+\end{figure}
+
+\section{Program structure}
+\texttt{client.cpp} reads the file and uses \texttt{client\_stub.hpp} to make RPC calls. \texttt{rpc.hpp} handles framing and socket I/O. On the server, \texttt{server.cpp} accepts connections and \texttt{server\_core.hpp} manages uploads. The default address is localhost on port 5050.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[>=Latex,every node/.style={font=\footnotesize},node distance=6mm and 7mm,b/.style={draw=ink,rounded corners,fill=light,minimum height=10mm,minimum width=29mm,align=center}]
+\node[b] (f) {File reader\\\texttt{client.cpp}};
+\node[b,right=of f] (st) {Client stub\\\texttt{client\_stub.hpp}};
+\node[b,right=of st] (tr) {RPC frames\\TCP connection};
+\node[b,right=of tr] (sv) {Server dispatcher\\\texttt{server\_core.hpp}};
+\draw[->,thick] (f)--(st);\draw[->,thick] (st)--(tr);\draw[->,thick] (tr)--(sv);
+\end{tikzpicture}
+\caption{Main components of the client--server program.}
+\end{figure}
+
+\section{File transfer implementation}
+Before writing any bytes, \texttt{BeginUpload} validates the filename and reads the expected file size. The server refuses to overwrite an existing file and writes the incoming data to a temporary \texttt{.part} file. Each \texttt{WriteChunk} call appends at most 64 KiB while updating the number of bytes received and the FNV-1a checksum.
+
+The client stub hides the message encoding from the caller. This is its \texttt{WriteChunk} method:
+\begin{lstlisting}[style=cpp]
+void write_chunk(const uint8_t* bytes, size_t length) {
+    std::vector<uint8_t> body;
+    rpc::append_u32(body, static_cast<uint32_t>(length));
+    body.insert(body.end(), bytes, bytes + length);
+    call(rpc::WRITE_CHUNK, body);
+}
+\end{lstlisting}
+
+The server finishes the transfer only after checking both the byte count and checksum. The following lines are from the \texttt{FinishUpload} handler in \texttt{server\_core.hpp}:
+\begin{lstlisting}[style=cpp]
+const uint64_t checksum = rpc::take_u64(request.body, position);
+if (position != request.body.size() ||
+    upload.received != upload.expected || checksum != upload.digest)
+    throw std::runtime_error("Size or FNV-1a checksum mismatch");
+upload.stream.close();
+if (upload.stream.fail()) throw std::runtime_error("Failed to close output file");
+fs::rename(upload.temporary, upload.destination);
+\end{lstlisting}
+
+If the transfer fails, the server removes the temporary file. An empty file follows the same sequence but does not need any \texttt{WriteChunk} calls.
+
+\section{Testing}
+The C++ integration tests start a local server and make RPC calls over real loopback connections. Compiled with \texttt{g++} on Linux, the suite passed all eight tests. Compilation and execution on Windows have not yet been checked.
+
+\begin{table}[h!]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}Xl@{}}\toprule
+\textbf{Test} & \textbf{Linux result}\\\midrule
+Text file, empty file, and 180,000-byte binary file & 3 passed\\
+Existing destination cannot be overwritten & Passed\\
+Unsafe filename is rejected & Passed\\
+Wrong checksum removes the temporary file & Passed\\
+Incomplete transfer is rejected & Passed\\
+Chunk larger than 64 KiB is rejected & Passed\\\bottomrule
+\end{tabularx}
+\caption{Results from \texttt{tests/test\_rpc.cpp} (8 tests total).}
+\end{table}
+
+\section{Limits and contributions}
+The server handles one connection at a time and only accepts local connections. Filenames are limited to letters, numbers, dots, underscores, and hyphens. The program does not resume interrupted uploads or provide authentication or encryption. FNV-1a can detect an accidental change in the file data, but it is not a cryptographic checksum.
+
+Nguyễn Mai Hùng is the group leader. The division of coding, testing, and report-writing tasks among the other members has not yet been confirmed.
+\end{document}
